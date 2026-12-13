@@ -48,3 +48,8 @@ export function soundDoor() {
   tone(784, 0.55, "sine", 0.1, null, 0.3);
 }
 export function soundDark() { tone(330, 0.8, "sine", 0.08, 82); }
+export function soundBell() {
+  tone(1175, 0.7, "sine", 0.09);
+  tone(1760, 0.55, "sine", 0.05, null, 0.05);
+  tone(587, 0.9, "triangle", 0.06, null, 0.12);
+}

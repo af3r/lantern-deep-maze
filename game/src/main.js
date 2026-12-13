@@ -9,7 +9,7 @@ import {
 import { cellAtPoint, drawGame, drawOverlay, drawTitle } from "./render.js";
 import { createInput } from "./input.js";
 import {
-  isMuted, soundChalk, soundDark, soundDoor, soundFlask, soundHurt, soundKey,
+  isMuted, soundBell, soundChalk, soundDark, soundDoor, soundFlask, soundHurt, soundKey,
   soundLocked, soundStep, soundThread, soundWall, toggleMute, wakeAudio,
 } from "./audio.js";
 import { applyShotState, shotFromQuery } from "./shots.js";
@@ -53,7 +53,7 @@ function startDepth(depth) {
   rememberDepth(depth);
   say(state.run, depth === 1
     ? "One brass key below. Follow the gold arrow home."
-    : `${state.run.config.name}. ${state.run.config.keys} keys, ${state.run.config.wardens} wardens.`, 3.6);
+    : `${state.run.config.name}. ${state.run.config.keys} keys, ${state.run.config.wardens} wardens, one pair of bell gates.`, 3.6);
 }
 
 function startGame() {
@@ -170,6 +170,7 @@ function advancePlayer(dt) {
   player.moving = null;
   const event = stepPlayer(run, arrived.x, arrived.y);
   if (event === "key") soundKey();
+  else if (event === "bell") { soundBell(); state.walkQueue = []; }
   else if (event === "flask") soundFlask();
   else if (event === "locked") soundLocked();
   else if (event === "exit") finishDepth();

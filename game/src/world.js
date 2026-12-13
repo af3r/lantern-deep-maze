@@ -22,9 +22,12 @@ export function newRun(depth, seed) {
   const flasks = placeFlasks(maze, config, fromStart, taken, rng);
   for (const flask of flasks) taken.add(cellIndex(maze, flask.x, flask.y));
   const wardens = placeWardens(maze, config, fromStart, taken, rng);
+  for (const warden of wardens) taken.add(cellIndex(maze, warden.x, warden.y));
+  const bellGates = placeBellGates(maze, config, start, taken, rng);
 
   const run = {
-    config, maze, seed, start, exit, keys, flasks, wardens,
+    config, maze, seed, start, exit, keys, flasks, wardens, bellGates,
+    bellReadyAt: 0, bellsRung: 0,
     player: { x: start.x, y: start.y, px: start.x, py: start.y, facing: 1, moving: null },
     checkpoint: { ...start },
     explored: new Uint8Array(config.cols * config.rows),
@@ -109,6 +112,35 @@ function placeWardens(maze, config, fromStart, taken, rng) {
   }));
 }
 
+// Paired bell gates: step into one and its twin rings you out across the
+// maze. Two far-apart dead ends, so the shortcut is worth the detour — and
+// the wardens, who cannot use them, keep hunting the long way round.
+function placeBellGates(maze, config, start, taken, rng) {
+  if (config.depth < 2) return [];
+  const candidates = [];
+  for (let y = 0; y < maze.rows; y++) {
+    for (let x = 0; x < maze.cols; x++) {
+      if (taken.has(cellIndex(maze, x, y))) continue;
+      if (Math.abs(x - start.x) + Math.abs(y - start.y) < 6) continue;
+      if (openNeighbours(maze, x, y).length <= 2) candidates.push({ x, y });
+    }
+  }
+  shuffle(rng, candidates);
+  const gates = [];
+  for (const cell of candidates) {
+    if (gates.length >= 2) break;
+    const farApart = gates.every(
+      (g) => Math.abs(g.x - cell.x) + Math.abs(g.y - cell.y) > maze.cols * 0.75,
+    );
+    if (farApart) gates.push({ x: cell.x, y: cell.y });
+  }
+  return gates.length === 2 ? gates : [];
+}
+
+export function bellGateAt(run, x, y) {
+  return run.bellGates.find((gate) => gate.x === x && gate.y === y) || null;
+}
+
 export function revealAround(run, cx, cy) {
   const r = Math.ceil(SIGHT_RADIUS);
   for (let y = Math.max(0, cy - r); y <= Math.min(run.maze.rows - 1, cy + r); y++) {
@@ -161,6 +193,26 @@ export function stepPlayer(run, nx, ny) {
       run.score += 40;
       say(run, "Lamp oil. The flame stands taller.");
       return "flask";
+    }
+  }
+  const gate = bellGateAt(run, nx, ny);
+  if (gate && run.time >= run.bellReadyAt) {
+    const twin = run.bellGates.find((other) => other !== gate);
+    if (twin) {
+      run.bellReadyAt = run.time + 2.5;
+      run.bellsRung += 1;
+      run.score += 25;
+      player.x = twin.x;
+      player.y = twin.y;
+      player.px = twin.x;
+      player.py = twin.y;
+      run.trail.push({ x: twin.x, y: twin.y });
+      if (!run.visited[cellIndex(run.maze, twin.x, twin.y)]) {
+        run.visited[cellIndex(run.maze, twin.x, twin.y)] = 1;
+      }
+      revealAround(run, twin.x, twin.y);
+      say(run, "The bell gate rings — and its twin answers across the maze.");
+      return "bell";
     }
   }
   if (nx === run.exit.x && ny === run.exit.y) {

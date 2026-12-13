@@ -57,22 +57,38 @@ function panel(ctx, x, y, w, h, fill = "rgba(13,34,46,0.92)") {
   ctx.stroke();
 }
 
+export function themeOf(run) {
+  return run.config.theme;
+}
+
 export function drawGame(ctx, run, state) {
-  drawBackdrop(ctx);
+  drawBackdrop(ctx, run);
   drawTopBar(ctx, run, state);
   const geo = mazeGeometry(run);
   drawMaze(ctx, run, geo, state.now);
   drawSidePanel(ctx, run, state);
+  if (run.oil < 35 && !run.finished && !run.dead) drawLowOilWarning(ctx, state.now);
   if (state.flash > 0) {
     ctx.fillStyle = `rgba(255,90,70,${Math.min(0.28, state.flash)})`;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   }
 }
 
-function drawBackdrop(ctx) {
+// The flame gutters: a red pulse closes in when the oil is nearly gone.
+function drawLowOilWarning(ctx, now) {
+  const pulse = 0.16 + Math.sin(now * 5.2) * 0.09;
+  const grad = ctx.createRadialGradient(640, 400, 320, 640, 400, 760);
+  grad.addColorStop(0, "rgba(255,60,40,0)");
+  grad.addColorStop(1, `rgba(255,60,40,${pulse})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+}
+
+function drawBackdrop(ctx, run) {
+  const theme = themeOf(run);
   const grad = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  grad.addColorStop(0, "#0a1a26");
-  grad.addColorStop(1, "#050d14");
+  grad.addColorStop(0, theme.bgTop);
+  grad.addColorStop(1, theme.bgBot);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 }
@@ -82,8 +98,8 @@ function drawTopBar(ctx, run, state) {
   ctx.font = "700 30px Georgia, serif";
   ctx.textAlign = "left";
   ctx.fillText("LANTERN DEEP", 26, 44);
-  ctx.font = "italic 17px Georgia, serif";
-  ctx.fillStyle = DIM;
+  ctx.font = "italic 700 18px Georgia, serif";
+  ctx.fillStyle = themeOf(run).accent;
   ctx.fillText(`Depth ${run.config.depth} · ${run.config.name}`, 262, 44);
   ctx.textAlign = "right";
   ctx.font = "700 26px Georgia, serif";
@@ -96,32 +112,56 @@ function drawTopBar(ctx, run, state) {
 }
 
 function drawMaze(ctx, run, geo, now) {
-  panel(ctx, VIEW.mazeX - 8, VIEW.mazeY - 8, VIEW.mazeW + 16, VIEW.mazeH + 16, "rgba(8,20,29,0.96)");
-  const { cell, ox, oy } = geo;
+  panel(ctx, VIEW.mazeX - 8, VIEW.mazeY - 8, VIEW.mazeW + 16, VIEW.mazeH + 16, "rgba(6,12,16,0.96)");
   drawFloors(ctx, run, geo);
   drawTrail(ctx, run, geo);
   drawThread(ctx, run, geo);
+  drawBellGates(ctx, run, geo, now);
   drawPickups(ctx, run, geo, now);
   drawExitDoor(ctx, run, geo, now);
   drawWalls(ctx, run, geo);
-  for (const warden of run.wardens) drawWarden(ctx, warden, geo, now);
+  for (const warden of run.wardens) drawWarden(ctx, run, warden, geo, now);
   drawBearer(ctx, run, geo, now);
   drawLanternGlow(ctx, run, geo, now);
-  drawExitCompass(ctx, run, geo);
-  void cell; void ox; void oy;
+  drawCompassArrow(ctx, run, geo);
+}
+
+function stoneHash(x, y, salt) {
+  let h = (x * 374761393 + y * 668265263 + salt * 1274126177) >>> 0;
+  h = ((h ^ (h >> 13)) * 1103515245) >>> 0;
+  return ((h ^ (h >> 16)) % 1000) / 1000;
 }
 
 function drawFloors(ctx, run, geo) {
   const { cell, ox, oy } = geo;
+  const theme = themeOf(run);
   for (let y = 0; y < run.maze.rows; y++) {
     for (let x = 0; x < run.maze.cols; x++) {
       const at = cellIndex(run.maze, x, y);
       const seen = run.explored[at];
       const walked = run.visited[at];
-      if (!seen) ctx.fillStyle = (x + y) % 2 ? "#0d1b26" : "#0b1822";
-      else if (walked) ctx.fillStyle = (x + y) % 2 ? "#33565a" : "#2d4f55";
-      else ctx.fillStyle = (x + y) % 2 ? "#274652" : "#223f4b";
+      if (!seen) ctx.fillStyle = (x + y) % 2 ? theme.floorDark : theme.floorDarkAlt;
+      else if (walked) ctx.fillStyle = (x + y) % 2 ? theme.floorWalked : theme.floorWalkedAlt;
+      else ctx.fillStyle = (x + y) % 2 ? theme.floorSeen : theme.floorSeenAlt;
       ctx.fillRect(ox + x * cell, oy + y * cell, cell + 0.5, cell + 0.5);
+      if (seen) {
+        // Worn stone: a few deterministic speckles and the odd crack.
+        ctx.fillStyle = "rgba(255,244,214,0.13)";
+        for (let i = 0; i < 3; i++) {
+          const sx = ox + (x + 0.18 + stoneHash(x, y, i) * 0.64) * cell;
+          const sy = oy + (y + 0.18 + stoneHash(y, x, i + 7) * 0.64) * cell;
+          ctx.fillRect(sx, sy, Math.max(1.4, cell * 0.045), Math.max(1.4, cell * 0.045));
+        }
+        if (stoneHash(x, y, 31) > 0.82) {
+          ctx.strokeStyle = "rgba(10,16,14,0.35)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(ox + (x + 0.2) * cell, oy + (y + 0.75) * cell);
+          ctx.lineTo(ox + (x + 0.5) * cell, oy + (y + 0.45) * cell);
+          ctx.lineTo(ox + (x + 0.8) * cell, oy + (y + 0.6) * cell);
+          ctx.stroke();
+        }
+      }
       if (run.chalk.has(at)) {
         ctx.strokeStyle = "rgba(245,240,220,0.9)";
         ctx.lineWidth = Math.max(2, cell * 0.09);
@@ -187,26 +227,86 @@ function drawPickups(ctx, run, geo, now) {
     if (flask.taken || !run.explored[cellIndex(run.maze, flask.x, flask.y)]) continue;
     const cx = ox + (flask.x + 0.5) * cell;
     const cy = oy + (flask.y + 0.5) * cell + Math.sin(now * 2.4 + flask.x) * 1.5;
-    ctx.fillStyle = "#7fd4c1";
-    roundRect(ctx, cx - cell * 0.16, cy - cell * 0.1, cell * 0.32, cell * 0.36, cell * 0.1);
+    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, cell * 0.8);
+    halo.addColorStop(0, "rgba(127,212,193,0.45)");
+    halo.addColorStop(1, "rgba(127,212,193,0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(cx - cell, cy - cell, cell * 2, cell * 2);
+    ctx.fillStyle = "#57c8b4";
+    roundRect(ctx, cx - cell * 0.21, cy - cell * 0.14, cell * 0.42, cell * 0.48, cell * 0.13);
     ctx.fill();
+    ctx.strokeStyle = "#dff7ef";
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.fillStyle = "#dff7ef";
-    ctx.fillRect(cx - cell * 0.07, cy - cell * 0.3, cell * 0.14, cell * 0.2);
+    ctx.fillRect(cx - cell * 0.09, cy - cell * 0.4, cell * 0.18, cell * 0.26);
     ctx.fillStyle = "#ffb84d";
     ctx.beginPath();
-    ctx.arc(cx, cy + cell * 0.08, cell * 0.09, 0, Math.PI * 2);
+    ctx.arc(cx, cy + cell * 0.1, cell * 0.12, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const key of run.keys) {
     if (key.taken || !run.explored[cellIndex(run.maze, key.x, key.y)]) continue;
     const cx = ox + (key.x + 0.5) * cell;
     const cy = oy + (key.y + 0.5) * cell + Math.sin(now * 3 + key.y) * 2;
-    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, cell * 0.85);
-    glow.addColorStop(0, "rgba(255,205,90,0.5)");
+    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, cell * 1.05);
+    glow.addColorStop(0, "rgba(255,205,90,0.65)");
     glow.addColorStop(1, "rgba(255,205,90,0)");
     ctx.fillStyle = glow;
-    ctx.fillRect(cx - cell, cy - cell, cell * 2, cell * 2);
-    drawKeyIcon(ctx, cx, cy, cell * 0.72);
+    ctx.fillRect(cx - cell * 1.2, cy - cell * 1.2, cell * 2.4, cell * 2.4);
+    drawKeyIcon(ctx, cx, cy, cell * 0.98);
+    ctx.strokeStyle = "rgba(255,240,190,0.95)";
+    ctx.lineWidth = 2;
+    const tw = 0.5 + Math.sin(now * 4.4 + key.x * 2) * 0.5;
+    const sx = cx + cell * 0.34;
+    const sy = cy - cell * 0.34;
+    const r = cell * (0.1 + tw * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(sx - r, sy); ctx.lineTo(sx + r, sy);
+    ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy + r);
+    ctx.stroke();
+  }
+}
+
+// A bell gate: two stone posts, a brass bell, and a ringing ring of light.
+// Its twin stands across the maze; stepping in rings you out of the other.
+function drawBellGates(ctx, run, geo, now) {
+  const { cell, ox, oy } = geo;
+  const accent = themeOf(run).accent;
+  for (const gate of run.bellGates) {
+    if (!run.explored[cellIndex(run.maze, gate.x, gate.y)]) continue;
+    const cx = ox + (gate.x + 0.5) * cell;
+    const cy = oy + (gate.y + 0.5) * cell;
+    const pulse = 0.5 + Math.sin(now * 3.6 + gate.x) * 0.5;
+    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, cell * 1.15);
+    glow.addColorStop(0, "rgba(140,230,255,0.5)");
+    glow.addColorStop(1, "rgba(140,230,255,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - cell * 1.2, cy - cell * 1.2, cell * 2.4, cell * 2.4);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + cell * 0.36, cell * (0.34 + pulse * 0.1), cell * 0.13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#e8eef2";
+    ctx.fillRect(cx - cell * 0.42, cy - cell * 0.42, cell * 0.13, cell * 0.82);
+    ctx.fillRect(cx + cell * 0.29, cy - cell * 0.42, cell * 0.13, cell * 0.82);
+    ctx.fillRect(cx - cell * 0.46, cy - cell * 0.52, cell * 0.92, cell * 0.14);
+    const sway = Math.sin(now * 2.8 + gate.y) * cell * 0.05;
+    ctx.fillStyle = "#ffd76a";
+    ctx.beginPath();
+    ctx.moveTo(cx + sway, cy - cell * 0.38);
+    ctx.quadraticCurveTo(cx + sway + cell * 0.26, cy - cell * 0.1, cx + sway + cell * 0.3, cy + cell * 0.14);
+    ctx.lineTo(cx + sway - cell * 0.3, cy + cell * 0.14);
+    ctx.quadraticCurveTo(cx + sway - cell * 0.26, cy - cell * 0.1, cx + sway, cy - cell * 0.38);
+    ctx.fill();
+    ctx.strokeStyle = "#8a6420";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#8a6420";
+    ctx.beginPath();
+    ctx.arc(cx + sway, cy + cell * 0.2, cell * 0.08, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -221,13 +321,24 @@ function drawExitDoor(ctx, run, geo, now) {
   glow.addColorStop(1, "rgba(255,180,80,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(cx - cell * 1.6, cy - cell * 1.6, cell * 3.2, cell * 3.2);
-  const w = cell * 0.62;
-  const h = cell * 0.84;
-  ctx.fillStyle = open ? "#ffe9a3" : "#8a6420";
+  if (open) {
+    ctx.strokeStyle = `rgba(255,215,106,${0.5 * pulse})`;
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + now * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * cell * 0.55, cy + Math.sin(a) * cell * 0.55);
+      ctx.lineTo(cx + Math.cos(a) * cell * 0.95, cy + Math.sin(a) * cell * 0.95);
+      ctx.stroke();
+    }
+  }
+  const w = cell * 0.8;
+  const h = cell * 1.02;
+  ctx.fillStyle = open ? "#ffe9a3" : "#a87c28";
   roundRect(ctx, cx - w / 2, cy - h / 2, w, h, w * 0.42);
   ctx.fill();
   ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 3.4;
   ctx.stroke();
   ctx.strokeStyle = "rgba(90,58,10,0.85)";
   ctx.lineWidth = 2;
@@ -241,32 +352,60 @@ function drawExitDoor(ctx, run, geo, now) {
     ctx.arc(cx, cy, cell * 0.13, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.font = `700 ${Math.max(11, cell * 0.34)}px Georgia, serif`;
-  ctx.textAlign = "center";
+  ctx.font = `700 ${Math.max(12, cell * 0.38)}px Georgia, serif`;
+  const plaqueW = Math.max(44, cell * 1.25);
+  const plaqueX = Math.max(geo.ox + 2, Math.min(geo.ox + geo.w - plaqueW - 2, cx - plaqueW / 2));
+  const plaqueY = Math.max(geo.oy + 2, cy - h / 2 - cell * 0.52);
+  roundRect(ctx, plaqueX, plaqueY, plaqueW, cell * 0.46, 6);
   ctx.fillStyle = GOLD;
-  ctx.fillText("EXIT", cx, cy - h / 2 - 5);
+  ctx.fill();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#2a1d04";
+  ctx.fillText("EXIT", plaqueX + plaqueW / 2, plaqueY + cell * 0.34);
   ctx.textAlign = "left";
+}
+
+function wallSegments(ctx, walls, x0, y0, cell) {
+  ctx.beginPath();
+  if (walls & 1) { ctx.moveTo(x0, y0); ctx.lineTo(x0 + cell, y0); }
+  if (walls & 2) { ctx.moveTo(x0 + cell, y0); ctx.lineTo(x0 + cell, y0 + cell); }
+  if (walls & 4) { ctx.moveTo(x0, y0 + cell); ctx.lineTo(x0 + cell, y0 + cell); }
+  if (walls & 8) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 + cell); }
+  ctx.stroke();
 }
 
 function drawWalls(ctx, run, geo) {
   const { cell, ox, oy } = geo;
+  const theme = themeOf(run);
   ctx.lineCap = "round";
-  for (let pass = 0; pass < 2; pass++) {
+  // Unseen walls faint first, then seen walls with a cast shadow and a
+  // lit top edge, so corridors read as raised stone, not wireframe.
+  for (const layer of ["dim", "shadow", "stone", "light"]) {
     for (let y = 0; y < run.maze.rows; y++) {
       for (let x = 0; x < run.maze.cols; x++) {
         const seen = run.explored[cellIndex(run.maze, x, y)];
-        if ((pass === 0) === Boolean(seen)) continue;
+        if (layer === "dim" && seen) continue;
+        if (layer !== "dim" && !seen) continue;
         const walls = run.maze.walls[cellIndex(run.maze, x, y)];
         const x0 = ox + x * cell;
         const y0 = oy + y * cell;
-        ctx.strokeStyle = seen ? "#a8c6b4" : "rgba(90,130,140,0.34)";
-        ctx.lineWidth = seen ? Math.max(3.4, cell * 0.17) : Math.max(2, cell * 0.1);
-        ctx.beginPath();
-        if (walls & 1) { ctx.moveTo(x0, y0); ctx.lineTo(x0 + cell, y0); }
-        if (walls & 2) { ctx.moveTo(x0 + cell, y0); ctx.lineTo(x0 + cell, y0 + cell); }
-        if (walls & 4) { ctx.moveTo(x0, y0 + cell); ctx.lineTo(x0 + cell, y0 + cell); }
-        if (walls & 8) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 + cell); }
-        ctx.stroke();
+        if (layer === "dim") {
+          ctx.strokeStyle = theme.wallDim;
+          ctx.lineWidth = Math.max(2.2, cell * 0.11);
+          wallSegments(ctx, walls, x0, y0, cell);
+        } else if (layer === "shadow") {
+          ctx.strokeStyle = "rgba(4,8,10,0.55)";
+          ctx.lineWidth = Math.max(5, cell * 0.26);
+          wallSegments(ctx, walls, x0 + 2.5, y0 + 3.5, cell);
+        } else if (layer === "stone") {
+          ctx.strokeStyle = theme.wall;
+          ctx.lineWidth = Math.max(4.2, cell * 0.21);
+          wallSegments(ctx, walls, x0, y0, cell);
+        } else {
+          ctx.strokeStyle = "rgba(255,252,238,0.75)";
+          ctx.lineWidth = Math.max(1.4, cell * 0.06);
+          wallSegments(ctx, walls, x0 - 1.2, y0 - 1.6, cell);
+        }
       }
     }
   }
@@ -282,55 +421,104 @@ function drawBearer(ctx, run, geo, now) {
   ctx.beginPath();
   ctx.ellipse(cx, cy + cell * 0.34, cell * 0.3, cell * 0.11, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = hurt ? "#e8e2d2" : "#c75b39";
+  ctx.strokeStyle = "rgba(255,240,200,0.9)";
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - cell * 0.42 + bob);
-  ctx.quadraticCurveTo(cx + cell * 0.36, cy - cell * 0.05 + bob, cx + cell * 0.3, cy + cell * 0.36);
-  ctx.lineTo(cx - cell * 0.3, cy + cell * 0.36);
-  ctx.quadraticCurveTo(cx - cell * 0.36, cy - cell * 0.05 + bob, cx, cy - cell * 0.42 + bob);
+  ctx.ellipse(cx, cy + cell * 0.36, cell * 0.42, cell * 0.15, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = hurt ? "#e8e2d2" : "#d96a3f";
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - cell * 0.56 + bob);
+  ctx.quadraticCurveTo(cx + cell * 0.46, cy - cell * 0.06 + bob, cx + cell * 0.38, cy + cell * 0.44);
+  ctx.lineTo(cx - cell * 0.38, cy + cell * 0.44);
+  ctx.quadraticCurveTo(cx - cell * 0.46, cy - cell * 0.06 + bob, cx, cy - cell * 0.56 + bob);
+  ctx.fill();
+  ctx.strokeStyle = "#7a3418";
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.fillStyle = themeOf(run).accent;
+  ctx.beginPath();
+  ctx.moveTo(cx - cell * 0.24, cy - cell * 0.14 + bob);
+  ctx.lineTo(cx + cell * 0.24, cy - cell * 0.14 + bob);
+  ctx.lineTo(cx + cell * 0.1, cy + cell * 0.12 + bob);
+  ctx.lineTo(cx - cell * 0.1, cy + cell * 0.12 + bob);
+  ctx.closePath();
   ctx.fill();
   ctx.fillStyle = "#f2d5ae";
   ctx.beginPath();
-  ctx.arc(cx, cy - cell * 0.2 + bob, cell * 0.17, 0, Math.PI * 2);
+  ctx.arc(cx, cy - cell * 0.3 + bob, cell * 0.22, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "#5a2d1c";
   ctx.beginPath();
-  ctx.arc(cx, cy - cell * 0.27 + bob, cell * 0.19, Math.PI, Math.PI * 2);
+  ctx.arc(cx, cy - cell * 0.38 + bob, cell * 0.24, Math.PI, Math.PI * 2);
   ctx.fill();
-  const lx = cx + run.player.facing * cell * 0.42;
-  const ly = cy + cell * 0.08 + bob;
+  const lx = cx + run.player.facing * cell * 0.52;
+  const ly = cy + cell * 0.1 + bob;
+  ctx.fillStyle = "rgba(255,200,100,0.35)";
+  ctx.beginPath();
+  ctx.arc(lx, ly, cell * 0.34, 0, Math.PI * 2);
+  ctx.fill();
   ctx.strokeStyle = "#3a2a14";
-  ctx.lineWidth = 2.4;
-  ctx.strokeRect(lx - cell * 0.13, ly - cell * 0.17, cell * 0.26, cell * 0.34);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(lx - cell * 0.16, ly - cell * 0.21, cell * 0.32, cell * 0.42);
   ctx.fillStyle = AMBER;
   ctx.beginPath();
-  ctx.arc(lx, ly, cell * 0.1 + Math.sin(now * 11) * cell * 0.015, 0, Math.PI * 2);
+  ctx.arc(lx, ly, cell * 0.13 + Math.sin(now * 11) * cell * 0.02, 0, Math.PI * 2);
   ctx.fill();
 }
 
-function drawWarden(ctx, warden, geo, now) {
+function drawWarden(ctx, run, warden, geo, now) {
   const { cell, ox, oy } = geo;
   const cx = ox + (warden.px + 0.5) * cell;
   const cy = oy + (warden.py + 0.5) * cell + Math.sin(now * 5 + warden.home.x) * cell * 0.06;
+  const hunting = Math.hypot(warden.x - run.player.x, warden.y - run.player.y) < 6.5;
+  if (hunting) {
+    ctx.strokeStyle = `rgba(255,110,140,${0.55 + Math.sin(now * 6) * 0.3})`;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, cell * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   const flap = Math.sin(now * 18 + warden.home.y * 2) * 0.55;
-  ctx.fillStyle = "rgba(168,140,255,0.82)";
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(side * (0.5 + flap * 0.4));
+    ctx.fillStyle = "rgba(190,150,255,0.92)";
     ctx.beginPath();
-    ctx.ellipse(side * cell * 0.3, -cell * 0.08, cell * 0.32, cell * 0.16, side * 0.5, 0, Math.PI * 2);
+    ctx.ellipse(side * cell * 0.4, -cell * 0.1, cell * 0.44, cell * 0.22, side * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#6a4aa8";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#3a2560";
+    ctx.beginPath();
+    ctx.arc(side * cell * 0.52, -cell * 0.16, cell * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffe28a";
+    ctx.beginPath();
+    ctx.arc(side * cell * 0.52, -cell * 0.16, cell * 0.04, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
   ctx.fillStyle = "#4b3577";
   ctx.beginPath();
-  ctx.ellipse(cx, cy, cell * 0.16, cell * 0.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, cell * 0.21, cell * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = "#c99aff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - cell * 0.08, cy - cell * 0.36);
+  ctx.quadraticCurveTo(cx - cell * 0.3, cy - cell * 0.62, cx - cell * 0.42, cy - cell * 0.58);
+  ctx.moveTo(cx + cell * 0.08, cy - cell * 0.36);
+  ctx.quadraticCurveTo(cx + cell * 0.3, cy - cell * 0.62, cx + cell * 0.42, cy - cell * 0.58);
+  ctx.stroke();
   ctx.fillStyle = "#ffe28a";
   ctx.beginPath();
-  ctx.arc(cx - cell * 0.07, cy - cell * 0.18, cell * 0.045, 0, Math.PI * 2);
-  ctx.arc(cx + cell * 0.07, cy - cell * 0.18, cell * 0.045, 0, Math.PI * 2);
+  ctx.arc(cx - cell * 0.09, cy - cell * 0.24, cell * 0.06, 0, Math.PI * 2);
+  ctx.arc(cx + cell * 0.09, cy - cell * 0.24, cell * 0.06, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -347,42 +535,63 @@ function drawLanternGlow(ctx, run, geo, now) {
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 }
 
-function drawExitCompass(ctx, run, geo) {
-  const dx = run.exit.x - run.player.px;
-  const dy = run.exit.y - run.player.py;
-  if (Math.hypot(dx, dy) < 3) return;
+// A small gold arrow by the bearer's shoulder, pointing at the nearest
+// untaken key — or at the golden door once every key is in hand.
+function drawCompassArrow(ctx, run, geo) {
+  const keysLeft = run.keys.filter((key) => !key.taken);
+  const target = keysLeft.length
+    ? keysLeft.sort((a, b) =>
+        Math.hypot(a.x - run.player.px, a.y - run.player.py)
+        - Math.hypot(b.x - run.player.px, b.y - run.player.py))[0]
+    : run.exit;
+  const dx = target.x - run.player.px;
+  const dy = target.y - run.player.py;
+  if (Math.hypot(dx, dy) < 2.2) return;
   const cx = geo.ox + (run.player.px + 0.5) * geo.cell;
   const cy = geo.oy + (run.player.py + 0.5) * geo.cell;
   const angle = Math.atan2(dy, dx);
-  const ax = cx + Math.cos(angle) * geo.cell * 1.25;
-  const ay = cy + Math.sin(angle) * geo.cell * 1.25;
+  const ax = cx + Math.cos(angle) * geo.cell * 1.05;
+  const ay = cy + Math.sin(angle) * geo.cell * 1.05;
   ctx.save();
   ctx.translate(ax, ay);
   ctx.rotate(angle);
-  ctx.fillStyle = "rgba(255,215,106,0.9)";
+  ctx.fillStyle = keysLeft.length ? "rgba(255,215,106,0.95)" : "#ffe9a3";
+  ctx.strokeStyle = "#8a6420";
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(9, 0); ctx.lineTo(-6, -6); ctx.lineTo(-6, 6);
+  ctx.moveTo(13, 0); ctx.lineTo(-8, -8); ctx.lineTo(-4, 0); ctx.lineTo(-8, 8);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 
 function drawSidePanel(ctx, run, state) {
   const x = VIEW.panelX;
-  panel(ctx, x, VIEW.mazeY - 8, 360, VIEW.mazeH + 16);
+  const theme = themeOf(run);
+  panel(ctx, x, VIEW.mazeY - 8, 360, VIEW.mazeH + 16, theme.panel);
   const inner = x + 22;
   let y = VIEW.mazeY + 30;
   ctx.fillStyle = INK;
-  ctx.font = "700 21px Georgia, serif";
+  ctx.font = "700 23px Georgia, serif";
   ctx.fillText("The way down", inner, y);
-  y += 30;
-  ctx.font = "16px Georgia, serif";
-  ctx.fillStyle = DIM;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.arc(inner + 196 + i * 20, y - 7, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = i < run.config.depth ? theme.accent : "rgba(255,255,255,0.16)";
+    ctx.fill();
+  }
+  y += 16;
   const goal = run.keysHeld >= run.config.keys
-    ? "Door open — reach the golden EXIT."
+    ? "Door open — reach the golden EXIT!"
     : `Find ${run.config.keys} brass key${run.config.keys === 1 ? "" : "s"}, then the EXIT.`;
-  ctx.fillText(goal, inner, y);
-  y += 18;
+  roundRect(ctx, inner, y, 316, 34, 9);
+  ctx.fillStyle = run.keysHeld >= run.config.keys ? "rgba(255,215,106,0.92)" : "rgba(255,255,255,0.1)";
+  ctx.fill();
+  ctx.font = "700 16.5px Georgia, serif";
+  ctx.fillStyle = run.keysHeld >= run.config.keys ? "#2a1d04" : INK;
+  ctx.fillText(goal, inner + 12, y + 22);
+  y += 46;
   y = drawLedger(ctx, run, inner, y);
   y = drawOilGauge(ctx, run, inner, y);
   y = drawMinimap(ctx, run, inner, y);
@@ -392,10 +601,10 @@ function drawSidePanel(ctx, run, state) {
 }
 
 function ledgerRow(ctx, x, y, label, value, colour = INK) {
-  ctx.font = "15px Georgia, serif";
+  ctx.font = "700 15px Georgia, serif";
   ctx.fillStyle = DIM;
   ctx.fillText(label, x, y);
-  ctx.font = "700 21px Georgia, serif";
+  ctx.font = "700 24px Georgia, serif";
   ctx.fillStyle = colour;
   ctx.textAlign = "right";
   ctx.fillText(value, x + 316, y);
@@ -450,13 +659,29 @@ function drawMinimap(ctx, run, x, y) {
   const cell = Math.min((w - 16) / run.maze.cols, (h - 16) / run.maze.rows);
   const ox = x + (w - cell * run.maze.cols) / 2;
   const oy = y + (h - cell * run.maze.rows) / 2;
+  const theme = themeOf(run);
   for (let cy = 0; cy < run.maze.rows; cy++) {
     for (let cx = 0; cx < run.maze.cols; cx++) {
       const at = cellIndex(run.maze, cx, cy);
       if (!run.explored[at]) continue;
-      ctx.fillStyle = run.visited[at] ? "#7fd4c1" : "#2e6f68";
+      ctx.fillStyle = run.visited[at] ? theme.mapSeen : theme.mapDim;
       ctx.fillRect(ox + cx * cell, oy + cy * cell, cell - 0.6, cell - 0.6);
     }
+  }
+  for (const gate of run.bellGates) {
+    if (!run.explored[cellIndex(run.maze, gate.x, gate.y)]) continue;
+    ctx.strokeStyle = "#8ce6ff";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(ox + (gate.x + 0.5) * cell, oy + (gate.y + 0.5) * cell, Math.max(4, cell * 0.55), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (const warden of run.wardens) {
+    if (!run.explored[cellIndex(run.maze, warden.x, warden.y)]) continue;
+    ctx.fillStyle = "#c99aff";
+    ctx.beginPath();
+    ctx.arc(ox + (warden.px + 0.5) * cell, oy + (warden.py + 0.5) * cell, Math.max(3.4, cell * 0.45), 0, Math.PI * 2);
+    ctx.fill();
   }
   for (const key of run.keys) {
     if (key.taken || !run.explored[cellIndex(run.maze, key.x, key.y)]) continue;
@@ -471,8 +696,10 @@ function drawMinimap(ctx, run, x, y) {
   ctx.fillRect(ex - 1, ey - 1, cell + 2, cell + 2);
   ctx.font = "700 12px Georgia, serif";
   const labelW = 38;
-  const labelX = Math.max(x + 4, Math.min(x + w - labelW - 4, ex + cell / 2 - labelW / 2));
-  const labelY = ey > y + h / 2 ? ey - 22 : ey + cell + 4;
+  const mapW = cell * run.maze.cols;
+  const mapH = cell * run.maze.rows;
+  const labelX = Math.max(ox, Math.min(ox + mapW - labelW, ex + cell / 2 - labelW / 2));
+  const labelY = Math.max(oy, Math.min(oy + mapH - 17, ey > oy + mapH / 2 ? ey - 22 : ey + cell + 4));
   roundRect(ctx, labelX, labelY, labelW, 17, 5);
   ctx.fillStyle = GOLD;
   ctx.fill();
@@ -492,20 +719,18 @@ function drawMinimap(ctx, run, x, y) {
 }
 
 function drawTools(ctx, run, x, y) {
-  ctx.font = "15.5px Georgia, serif";
-  ctx.fillStyle = DIM;
+  ctx.font = "700 16.5px Georgia, serif";
+  ctx.fillStyle = INK;
   const lines = [
-    `WASD / arrows — walk · Shift — hurry`,
-    `Click a corridor — walk there`,
-    `Space — chalk mark (${run.chalkLeft} left)`,
-    `T — thread to the next key (${run.thread} left)`,
-    `P pause · R restart depth · M sound`,
+    `WASD / click — walk · Shift hurry`,
+    `Space chalk (${run.chalkLeft}) · T thread (${run.thread})`,
+    run.bellGates.length ? `Bell gates ring you across the maze` : `P pause · R restart · M sound`,
   ];
   for (const line of lines) {
     ctx.fillText(line, x, y);
-    y += 24;
+    y += 26;
   }
-  return y + 8;
+  return y + 6;
 }
 
 function drawMessage(ctx, run, x, y) {
