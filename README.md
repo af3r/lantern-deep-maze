@@ -5,11 +5,14 @@
 [![reward](https://make.fun/badge/best-maze-game-20261212-1200/af3r/lantern-deep-maze/reward.svg)](https://make.fun/bounty/best-maze-game-20261212-1200?utm_source=github&utm_medium=readme&utm_campaign=best-maze-game-20261212-1200)
 
 Lantern Deep is a maze game about going downstairs with too little oil. Each depth is a fresh
-maze: find every brass key, then reach the golden door before the lantern burns out. The map
-fills in as you walk, chalk marks the turnings you have already tried, a gold thread can be
-spent to show the way to the next key, and moth-wardens hunt by lantern-light — a touch spills
-oil and throws you back to your last key. Deeper floors are bigger, hold more keys, and keep
-more wardens. Every run is timed and counted: seconds, steps, map filled, score.
+maze in its own stone — moss-green stair, blue cistern, violet moth gallery, ember saltworks,
+drowned archive, crimson last bell: find every brass key, then reach the golden door before
+the lantern burns out. The map fills in as you walk, chalk marks the turnings you have already
+tried, a gold thread can be spent to show the way to the next key, and paired bell gates ring
+you across the maze when the long way round costs too much oil. Moth-wardens hunt by
+lantern-light — a touch spills oil and throws you back to your last key, and they cannot follow
+you through a bell gate. Deeper floors are bigger, hold more keys, and keep more wardens. Every
+run is timed and counted: seconds, steps, map filled, score.
 
 ## Play it
 
